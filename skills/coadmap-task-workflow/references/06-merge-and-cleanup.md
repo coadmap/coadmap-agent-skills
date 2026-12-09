@@ -19,7 +19,7 @@ update_coadmap_task(
 )
 ```
 
-DONE への移動の応答に「Before closing: check the task's attributes」の節があれば、[04 の 2-1](04-pr-and-review.md#2-1-未決の属性をまとめて確定する) で引いた `L5.task_close` の手順の「done へ動かすとき」に従い、聞き直す件だけを 1 回確かめる。
+DONE への移動の応答に「Before closing: check the task's attributes」の節があれば、[04 の 2-1](04-pr-and-review.md#2-1-未決の属性をまとめて確定する) で引いた `L5.task_close` の手順の「done へ動かすとき」に従い、聞き直す件だけを 1 回確かめる。「Before closing: open spec update proposals」の節があれば、マージ後に Yata が作った仕様の更新案なので、[04 の 1-0](04-pr-and-review.md#1-0-pr-の前に仕様ノートを直す) の `L5.spec_sync_before_pr` の手順に従って同じ 1 回の確認に並べる(タスクが閉じてから 7 日たっても決まらない更新案は、Coadmap が古い扱いにして閉じる)。
 
 ## 3. クリーンアップ(継続タスクが無く、かつユーザーが会話で指示した後)
 
