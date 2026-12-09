@@ -35,7 +35,7 @@ CFG="$(bash "<skill dir>/scripts/read-config.sh")"
    - 該当が 0 個または 2 個以上ならユーザーに確認する。workspace のタイトルやタスク ID の接頭辞から推測しない。
 3. 対象 workspace の context(**pipelines / members / sprints / estimateValues / labels / epics / releases**)を以降のフェーズで使う。
 4. 1 の応答に「Open task attribute suggestions」の節(Coadmap の AI(Yata)が出した、タスクの属性 = 機能・見積りなどの未決の候補。応答の文として返り、JSON には入らない)があれば、件数と属性を控えておく。ここでは確定しない。作業で分かることを根拠に足せるので、PR を出した後にまとめて確かめる([04 の 2-1](04-pr-and-review.md#2-1-未決の属性をまとめて確定する))。
-5. 1 の応答に「Open spec update proposals」の節(前の PR のマージ後に Yata が作った、タスクの機能の仕様ノートの未決の更新案)があれば、件数と対象のノートを控えておく。ここでは決めない。PR の前に仕様ノートを直すとき([04 の 1-0](04-pr-and-review.md#1-0-pr-の前に仕様ノートを直す))に、属性と一緒にまとめて確かめる。
+5. 1 の応答に「Open spec update proposals」の節(前の PR のマージ後に Yata が作った、タスクの機能の仕様ノートの未決の更新案)があれば、件数と対象のノートを控えておく。ここでは決めない。PR の前に仕様ノートを直すとき([04 の 1-0](04-pr-and-review.md#1-0-pr-の前に仕様ノートを直す))の材料にし、決めるのは属性と同じく PR を出した後に 1 回でまとめて確かめる([04 の 2-1](04-pr-and-review.md#2-1-未決の属性をまとめて確定する))。
 
 ## 4. 本人アカウントの解決(learn & remember)
 
