@@ -1,5 +1,13 @@
 # 04. PR 作成(タスクリンク) + IN_REVIEW 移動 + レビュー
 
+## 1-0. PR の前に仕様ノートを直す
+
+コードを変えた作業では、PR を作る前に `lookup_coadmap_reference(key = "L5.spec_sync_before_pr")` で「PR を出す前に仕様ノートを直す」の手順を引き、それに従ってタスクの機能の仕様ノートを変えた振る舞いに合わせる。マージ後に Coadmap の AI(Yata)が同じノートを照らし合わせるので、ここで直しておけば更新案が溜まらない。手順の正本は Coadmap の使い方の説明書の 1 か所だけで、ここには写さない。
+
+- ノートを書き換える前に、直す節と直した後の文をユーザーに示して承認を得る(SKILL.md「絶対に守るルール」)。PR の push・作成の承認とまとめて 1 回で聞いてよい。
+- 直したノートは PR の body に 1〜2 行で書く(ノートへのリンクを添える)。
+- 説明書にその節が無い(`lookup_coadmap_reference` が見つからないと返す)接続先では、この手順を飛ばす。
+
 ## 1. PR 作成
 
 - 作成前に base を最新化(`git fetch` + 既定ブランチ取り込み)し、リポのコード品質ゲート(設定の `qualityGate[]`、無ければ `CLAUDE.md` / `AGENTS.md` に書かれた lint / type / test)を通す。
@@ -57,7 +65,8 @@ update_coadmap_task(
 
 ### 2-1. 未決の属性をまとめて確定する
 
-IN_REVIEW への移動の応答に「Before closing: check the task's attributes」の節があれば、`lookup_coadmap_reference(key = "L5.task_close")` で「タスクを閉じる前に」の手順を引き、それに従って閉じる前に 1 回だけ、属性をまとめてユーザーに確かめる。節が無ければ(MCP が古い・未決も空きも無い)何もしない。手順の正本は Coadmap の使い方の説明書の 1 か所だけで、ここには写さない(写すと説明書が直っても古い手順が残る)。
+IN_REVIEW への移動の応答に「Before closing: check the task's attributes」の節があれば、`lookup_coadmap_reference(key = "L5.task_close")` で「タスクを閉じる前に」の手順を引き、それに従って閉じる前に 1 回だけ、属性をまとめてユーザーに確かめる。節が無ければ(MCP が古い・未決も空きも無い)何もしない。
+同じ応答に「Before closing: open spec update proposals」の節(仕様の更新案)があれば、1-0 で引いた `L5.spec_sync_before_pr` の手順に従い、属性と同じ 1 回の確認に並べて承認・却下・後でをユーザーに確かめる。手順の正本は Coadmap の使い方の説明書の 1 か所だけで、ここには写さない(写すと説明書が直っても古い手順が残る)。
 
 ## 3. レビュー
 
