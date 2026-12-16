@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # usage: release-port.sh <branch>
 # registry から該当 branch の確保ポートを(base 違いも含めて)すべて解放する。alloc-ports.sh と
-# 同じ mkdir ロック下で行い、並行更新によるロストアップデートを防ぐ。registry が無ければ何もしない。
+# 同じロック下で行い、並行更新によるロストアップデートを防ぐ。registry が無ければ何もしない。
 set -euo pipefail
 branch="$1"
 REG="${COADMAP_PORT_REGISTRY:-$HOME/.coadmap/port-registry.json}"
