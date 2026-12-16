@@ -771,11 +771,39 @@ wait "$P1" "$P2"
 assert_eq "$(cat "$H/count" 2>/dev/null)" "1" 'lock: 同一セッションの同時起動でも POST は 1 回だけ'
 assert_eq "$(ls -d "$H/.coadmap/ai-usage-reports/"*.lock 2>/dev/null | wc -l | tr -d ' ')" "0" 'lock: lock の残骸が残らない'
 
+# --- 既にあるディレクトリにも成功を返す mkdir (uutils/coreutils#13970) でも lock が破れない ---
+H="$(mkhome)"; CAP="$H/cap.json"
+MKDIR_BIN="$(mktemp -d)"; HOMES+=("$MKDIR_BIN")
+printf '#!/bin/sh\n/bin/mkdir "$@" 2>/dev/null\nexit 0\n' > "$MKDIR_BIN/mkdir"; chmod +x "$MKDIR_BIN/mkdir"
+run_badmkdir() {
+  env -i HOME="$H" PATH="$MKDIR_BIN:$TEST_PATH" CURL_CAPTURE_FILE="$CAP" CURL_COUNT_FILE="$H/count" \
+    CURL_STATUS_SEQ="201" CURL_SLEEP="$1" COADMAP_AI_USAGE_REPORT=1 \
+    bash "$IMPL" "$(payload_of "sess-badmkdir" "$FIXTURE" "$H" "SessionEnd")" >/dev/null 2>&1
+}
+# 2 本を同時に数えると count が競合して 2 回でも 1 に見えるので、1 本目の送信中に 2 本目を走らせる
+run_badmkdir 4 &
+BADMKDIR_PID=$!
+for _i in $(seq 1 50); do [[ -s "$H/count" ]] && break; sleep 0.1; done
+run_badmkdir 0
+wait "$BADMKDIR_PID"
+assert_eq "$(cat "$H/count" 2>/dev/null)" "1" 'lock: mkdir が誤って成功を返しても POST は 1 回だけ'
+
+# --- mkdir を使っていた版が残した lock (ディレクトリ) も、同じ条件で回収する / 奪わない ---
+H="$(mkhome)"; CAP="$H/cap.json"; RD="$H/.coadmap/ai-usage-reports"
+mkdir -p "$RD/sess-olddead.lock" "$RD/sess-oldalive.lock"
+printf '%s' "999999" > "$RD/sess-olddead.lock/pid"; printf '%s' "$$" > "$RD/sess-oldalive.lock/pid"
+touch -t 202001010000 "$RD/sess-olddead.lock" "$RD/sess-oldalive.lock"
+run_env=(CURL_CAPTURE_FILE="$CAP" CURL_COUNT_FILE="$H/count" CURL_STATUS_SEQ="201" COADMAP_AI_USAGE_REPORT=1)
+run_impl "$H" "sess-oldalive" "$FIXTURE" "$H" >/dev/null 2>&1
+assert_eq "$(cat "$H/count" 2>/dev/null || echo 0)" "0" 'lock: 旧版の lock も、生きている PID なら奪わない'
+run_impl "$H" "sess-olddead" "$FIXTURE" "$H" >/dev/null 2>&1
+assert_eq "$(cat "$H/count" 2>/dev/null)" "1" 'lock: 旧版の lock も、死んだ PID なら回収する'
+
 # --- 古い lock: 死んだ PID なら回収する / 生きている PID なら奪わない ---
 H="$(mkhome)"; CAP="$H/cap.json"
-mkdir -p "$H/.coadmap/ai-usage-reports/sess-deadlock.lock"
+mkdir -p "$H/.coadmap/ai-usage-reports"
 # 存在し得ない PID を書き、mtime を十分古くする
-printf '%s' "999999" > "$H/.coadmap/ai-usage-reports/sess-deadlock.lock/pid"
+printf '%s' "999999" > "$H/.coadmap/ai-usage-reports/sess-deadlock.lock"
 touch -t 202001010000 "$H/.coadmap/ai-usage-reports/sess-deadlock.lock"
 run_env=(CURL_CAPTURE_FILE="$CAP" CURL_COUNT_FILE="$H/count" CURL_STATUS_SEQ="201" COADMAP_AI_USAGE_REPORT=1)
 run_impl "$H" "sess-deadlock" "$FIXTURE" "$H" >/dev/null 2>&1
@@ -783,8 +811,8 @@ assert_eq "$(cat "$H/count" 2>/dev/null)" "1" 'lock: 死んだ PID の古い loc
 assert_true "$(yn 'grep -q "reclaimed stale" "$H/.coadmap/ai-usage-report.log"')" 'lock: 回収したとログに残る'
 
 H="$(mkhome)"; CAP="$H/cap.json"
-mkdir -p "$H/.coadmap/ai-usage-reports/sess-alivelock.lock"
-printf '%s' "$$" > "$H/.coadmap/ai-usage-reports/sess-alivelock.lock/pid"
+mkdir -p "$H/.coadmap/ai-usage-reports"
+printf '%s' "$$" > "$H/.coadmap/ai-usage-reports/sess-alivelock.lock"
 touch -t 202001010000 "$H/.coadmap/ai-usage-reports/sess-alivelock.lock"
 run_env=(CURL_CAPTURE_FILE="$CAP" CURL_COUNT_FILE="$H/count" CURL_STATUS_SEQ="201" COADMAP_AI_USAGE_REPORT=1)
 run_impl "$H" "sess-alivelock" "$FIXTURE" "$H" >/dev/null 2>&1
@@ -961,20 +989,20 @@ assert_eq "$(jq -r '.taskId // "none"' "$CAP.3" 2>/dev/null)" "none" 'flush-404:
 assert_eq "$(jq -r '.segmentKey' "$CAP.3" 2>/dev/null)" "$SEG1" 'flush-404: 送り直しも前 segment 宛'
 
 # --- 新しい lock は（pid が死んでいても）stale ではないので奪わない ---
-# reclaim_stale_lock が 1 を返したら mkdir を再試行しない、という形を固定する。
+# reclaim_stale_lock が 1 を返したら lock の作成を再試行しない、という形を固定する。
 H="$(mkhome)"; CAP="$H/cap.json"
-mkdir -p "$H/.coadmap/ai-usage-reports/sess-freshlock.lock"
-printf '%s' "999999" > "$H/.coadmap/ai-usage-reports/sess-freshlock.lock/pid"
+mkdir -p "$H/.coadmap/ai-usage-reports"
+printf '%s' "999999" > "$H/.coadmap/ai-usage-reports/sess-freshlock.lock"
 run_env=(CURL_CAPTURE_FILE="$CAP" CURL_COUNT_FILE="$H/count" CURL_STATUS_SEQ="201" COADMAP_AI_USAGE_REPORT=1)
 run_impl "$H" "sess-freshlock" "$FIXTURE" "$H" >/dev/null 2>&1
 assert_eq "$(cat "$H/count" 2>/dev/null || echo 0)" "0" 'lock: 15 分以内の lock は pid が死んでいても奪わない'
 assert_true "$(yn 'grep -q "another instance holds the lock" "$H/.coadmap/ai-usage-report.log"')" \
-  'lock: 回収できなければ mkdir を再試行せず打ち切る'
-assert_true "$(yn '[[ -d "$H/.coadmap/ai-usage-reports/sess-freshlock.lock" ]]')" 'lock: 他プロセスの lock を消さない'
+  'lock: 回収できなければ作成を再試行せず打ち切る'
+assert_true "$(yn '[[ -f "$H/.coadmap/ai-usage-reports/sess-freshlock.lock" ]]')" 'lock: 他プロセスの lock を消さない'
 
 # --- pid を書けていない lock は生存判定できないので回収する ---
 H="$(mkhome)"; CAP="$H/cap.json"
-mkdir -p "$H/.coadmap/ai-usage-reports/sess-nopid.lock"
+mkdir -p "$H/.coadmap/ai-usage-reports"
 touch -t 202001010000 "$H/.coadmap/ai-usage-reports/sess-nopid.lock"
 run_env=(CURL_CAPTURE_FILE="$CAP" CURL_COUNT_FILE="$H/count" CURL_STATUS_SEQ="201" COADMAP_AI_USAGE_REPORT=1)
 run_impl "$H" "sess-nopid" "$FIXTURE" "$H" >/dev/null 2>&1
@@ -1368,7 +1396,7 @@ jq -nc '{sessionKey:"sess-locked", agent:"claude_code", collectorKey:"deadbeefde
 jq -nc --argjson at "$(date +%s)" '{baseUrl:"https://api.coadmap.com", savedAt:$at,
    payload:{agent:"claude_code", sessionKey:"sess-locked", segmentKey:"1-0-1", outputTokens:170}}' \
   > "$RD/queue/sess-locked-1-0-1.json"
-mkdir -p "$RD/sess-locked.lock"; printf '%s' "$$" > "$RD/sess-locked.lock/pid"
+printf '%s' "$$" > "$RD/sess-locked.lock"
 # 1: キュー flush=422(配送不能→drop したい) / 2: 自分の送信=201
 run_env=(CURL_CAPTURE_FILE="$CAP" CURL_COUNT_FILE="$H/count" CURL_STATUS_SEQ="422 201" COADMAP_AI_USAGE_REPORT=1)
 run_impl "$H" "sess-mine" "$FIXTURE" "$H" "SessionEnd" >/dev/null 2>&1
@@ -1385,8 +1413,7 @@ run_impl "$H" "sess-mine2" "$FIXTURE" "$H" "SessionEnd" >/dev/null 2>&1
 assert_true "$(yn '[[ ! -f "$RD/queue/sess-locked-1-0-1.json" ]]')" 'qlock: lock が空けば drop される'
 assert_eq "$(jq -r '.segments[0] | has("lastQueued")' "$RD/sess-locked.state.json" 2>/dev/null)" "false" \
   'qlock: lock が空けば lastQueued が巻き戻る'
-assert_true "$(yn '[[ -f "$RD/sess-locked.lock" ]] || true')" 'qlock: rollback 後に lock は残さない'
-assert_true "$(yn '[[ ! -d "$RD/sess-locked.lock" ]]')" 'qlock: rollback で取った lock は解放される'
+assert_true "$(yn '[[ ! -e "$RD/sess-locked.lock" ]]')" 'qlock: rollback で取った lock は解放される'
 
 # --- hook_event_name が来なくても、引数 --event SessionEnd なら throttle されない ---
 # Codex の終端イベント名は SessionEnd と一致するとは限らず、stdin に載らない実装もある。
@@ -1604,12 +1631,12 @@ run_env=(CURL_STATUS_CODE=201 CURL_SLEEP=3 COADMAP_AI_USAGE_REPORT=1)
 env -i HOME="$H" PATH="$TEST_PATH" "${run_env[@]}" \
   bash "$IMPL" "$(payload_of "sess-term" "$FIXTURE" "$H" "SessionEnd")" >/dev/null 2>&1 &
 TERM_PID=$!
-for _i in 1 2 3 4 5 6 7 8 9 10; do [[ -d "$RD/sess-term.lock" ]] && break; sleep 0.3; done
-assert_true "$(yn '[[ -d "$RD/sess-term.lock" ]]')" 'signal: 実行中は session lock が存在する'
+for _i in 1 2 3 4 5 6 7 8 9 10; do [[ -e "$RD/sess-term.lock" ]] && break; sleep 0.3; done
+assert_true "$(yn '[[ -e "$RD/sess-term.lock" ]]')" 'signal: 実行中は session lock が存在する'
 kill -TERM "$TERM_PID" 2>/dev/null
 wait "$TERM_PID" 2>/dev/null
-assert_true "$(yn '[[ ! -d "$RD/sess-term.lock" ]]')" 'signal: TERM で終了しても session lock が残らない'
-assert_true "$(yn '[[ ! -d "$RD/queue.lock" ]]')" 'signal: TERM で終了しても queue lock が残らない'
+assert_true "$(yn '[[ ! -e "$RD/sess-term.lock" ]]')" 'signal: TERM で終了しても session lock が残らない'
+assert_true "$(yn '[[ ! -e "$RD/queue.lock" ]]')" 'signal: TERM で終了しても queue lock が残らない'
 assert_true "$(yn 'grep -q -- "trap .*INT TERM HUP" "$IMPL"')" 'signal: INT / TERM / HUP に cleanup を登録している'
 
 # --- MF-1: キュー flush 中の同一セッションの後発プロセスを締め出さない ---
@@ -1631,7 +1658,7 @@ done
 env -i HOME="$H" PATH="$TEST_PATH" CURL_STATUS_CODE=503 CURL_SLEEP=1 COADMAP_AI_USAGE_REPORT=1 \
   bash "$IMPL" "$(payload_of "sess-flushrace" "$GROWN" "$H" "Stop")" >/dev/null 2>&1 &
 RACE_PID=$!
-for _i in 1 2 3 4 5 6 7 8 9 10; do [[ -d "$RD/queue.lock" ]] && break; sleep 0.2; done
+for _i in 1 2 3 4 5 6 7 8 9 10; do [[ -e "$RD/queue.lock" ]] && break; sleep 0.2; done
 # flush 中に SessionEnd が来る。280 は落とせない。
 env -i HOME="$H" PATH="$TEST_PATH" CURL_CAPTURE_FILE="$H/cap2.json" CURL_STATUS_CODE=201 COADMAP_AI_USAGE_REPORT=1 \
   bash "$IMPL" "$(payload_of "sess-flushrace" "$GROWN2" "$H" "SessionEnd")" >/dev/null 2>&1

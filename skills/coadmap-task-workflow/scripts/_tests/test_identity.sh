@@ -42,6 +42,26 @@ for i in $(seq 1 15); do bash "$SAVE" "host$i.example.com" "acc_$i" "u$i@example
 for p in "${pids[@]}"; do wait "$p" || true; done
 cnt="$(jq '.identities | length' "$COADMAP_STATE_FILE")"
 [[ "$cnt" == "15" ]] && echo "ok: 並行 15 ホストすべて保持" || { echo "NG: 並行保存でロストアップデート cnt=$cnt"; fail=1; }
+# 回帰: 既にあるディレクトリにも成功を返す mkdir (uutils/coreutils#13970) でも、ロックが破れない
+mkdir -p "$TMP/bin"
+printf '#!/bin/sh\n/bin/mkdir "$@" 2>/dev/null\nexit 0\n' > "$TMP/bin/mkdir"; chmod +x "$TMP/bin/mkdir"
+rm -f "$COADMAP_STATE_FILE"
+pids=()
+for i in $(seq 1 15); do PATH="$TMP/bin:$PATH" bash "$SAVE" "host$i.example.com" "acc_$i" "u$i@example.com" "U$i" & pids+=($!); done
+for p in "${pids[@]}"; do wait "$p" || true; done
+cnt="$(jq '.identities | length' "$COADMAP_STATE_FILE")"
+[[ "$cnt" == "15" ]] && echo "ok: mkdir が誤って成功を返しても 15 ホストすべて保持" || { echo "NG: mkdir の誤った成功でロストアップデート cnt=$cnt"; fail=1; }
+# パスに ' があっても、終了時に lock を残さない
+mkdir -p "$TMP/bob's"
+COADMAP_STATE_FILE="$TMP/bob's/task-flow.json" bash "$SAVE" coadmap.com acc_q q@example.com Q
+[[ -f "$TMP/bob's/task-flow.json" && ! -e "$TMP/bob's/task-flow.json.lock" ]] && echo "ok: ' を含むパスでも lock を解放" || { echo "NG: ' を含むパスで lock が残った"; fail=1; }
+# 取り残された lock は、今の形(ファイル)も mkdir を使っていた版の形(ディレクトリ)も回収する
+touch -t 202001010000 "$COADMAP_STATE_FILE.lock"
+bash "$SAVE" stale-file.example.com acc_sf sf@example.com SF
+[[ "$(bash "$RESOLVE" stale-file.example.com)" == "acc_sf" && ! -e "$COADMAP_STATE_FILE.lock" ]] && echo "ok: 古い lock ファイルを回収" || { echo "NG: 古い lock ファイルが残った"; fail=1; }
+mkdir "$COADMAP_STATE_FILE.lock"; touch -t 202001010000 "$COADMAP_STATE_FILE.lock"
+bash "$SAVE" stale-dir.example.com acc_sd sd@example.com SD
+[[ "$(bash "$RESOLVE" stale-dir.example.com)" == "acc_sd" && ! -e "$COADMAP_STATE_FILE.lock" ]] && echo "ok: 古い lock ディレクトリを回収" || { echo "NG: 古い lock ディレクトリが残った"; fail=1; }
 rm -rf "$TMP"
 
 # save-pipeline-roles: プロジェクト設定 .coadmap/workflow.json に書き、既存キーを保持し、並行でも消えない

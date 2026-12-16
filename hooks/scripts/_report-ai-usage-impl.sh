@@ -451,7 +451,7 @@ cleanup() {
   done
   return 0
 }
-# EXIT だけだと、hook を抱えたシェルごと落とされた (INT/TERM/HUP) ときに lock ディレクトリと
+# EXIT だけだと、hook を抱えたシェルごと落とされた (INT/TERM/HUP) ときに lock ファイルと
 # 一時ファイルが残り、同じセッションの次の実行が 15 分間 skip される。
 trap cleanup EXIT
 trap 'cleanup; exit 143' INT TERM HUP
@@ -529,14 +529,19 @@ rollback_last_queued() {
 # 肥大させ続けても回復しないので、2 回目の 409 で状態ファイルに blocked を記録し、
 # 以後は集計に入る前に打ち切る。
 # --- lock ヘルパ --------------------------------------------------------------
-# lock ディレクトリには自分の PID を残す。15 分より古い lock でも、その PID が
+# lock は noclobber のリダイレクト (O_EXCL での新規作成) で取るファイル。mkdir は、同時に
+# 呼ぶと既にあるディレクトリでも成功を返すことがある不具合が Ubuntu 26.04 の uutils coreutils
+# で報告されている (uutils/coreutils#13970) ので使わない。
+# lock ファイルには自分の PID を残す。15 分より古い lock でも、その PID が
 # 生きているなら奪わない（長いセッションの正当な lock を横取りしない）。
+# mkdir を使っていた版が残した lock (ディレクトリの中に pid ファイル) も同じ条件で回収する。
 # 実際に回収したときだけ 0 を返す。
 reclaim_stale_lock() {
-  local d="$1" pid
-  [[ -d "$d" ]] || return 1
-  [[ -n "$(find "$d" -maxdepth 0 -type d -mmin +15 2>/dev/null)" ]] || return 1
-  pid="$(cat "$d/pid" 2>/dev/null || true)"
+  local d="$1" pid pid_file="$1"
+  [[ -e "$d" ]] || return 1
+  [[ -n "$(find "$d" -maxdepth 0 -mmin +15 2>/dev/null)" ]] || return 1
+  [[ -d "$d" ]] && pid_file="$d/pid"
+  pid="$(cat "$pid_file" 2>/dev/null || true)"
   if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
     log "lock: not reclaiming $(basename "$d"); pid $pid is still alive"
     return 1
@@ -546,21 +551,26 @@ reclaim_stale_lock() {
   return 0
 }
 
-# 先に mkdir を試し、失敗したときだけ stale 判定に進む。先に回収してから mkdir すると、
+# 新規作成できたときだけ成功する。既にあれば (ファイルでもディレクトリでも) 失敗する。
+create_lock_file() {
+  (set -o noclobber; : >"$1") 2>/dev/null
+}
+
+# 先に作成を試し、失敗したときだけ stale 判定に進む。先に回収してから作成すると、
 # 2 プロセスが同時に stale と判定した場合に、片方が相手の取り立ての lock を消す。
-# $1: lock ディレクトリ, $2: 取得できたら代入するグローバル変数名。
+# $1: lock ファイル, $2: 取得できたら代入するグローバル変数名。
 # 取得と変数代入の間に窓を作らない (窓があるとその間に落ちた lock が回収されるまで残る)。
 acquire_lock() {
   local d="$1" var="$2"
-  if mkdir "$d" 2>/dev/null; then
+  if create_lock_file "$d"; then
     printf -v "$var" '%s' "$d"
-    printf '%s' "$$" >"$d/pid" 2>/dev/null || true
+    printf '%s' "$$" >"$d" 2>/dev/null || true
     return 0
   fi
   reclaim_stale_lock "$d" || return 1
-  mkdir "$d" 2>/dev/null || return 1
+  create_lock_file "$d" || return 1
   printf -v "$var" '%s' "$d"
-  printf '%s' "$$" >"$d/pid" 2>/dev/null || true
+  printf '%s' "$$" >"$d" 2>/dev/null || true
   return 0
 }
 
@@ -959,8 +969,7 @@ fi
 # `release-20260904` のような誤検出を含み、毎回 2 リクエストを無駄にするため。
 task_is_unresolved() {
   [[ -n "$1" ]] || return 1
-  printf '%s\n' "$(printf '%s' "$STATE" | jq -r '(.unresolvedTaskIds // [])[]' 2>/dev/null)" \
-    | grep -qxF "$1"
+  grep -qxF "$1" <<<"$(printf '%s' "$STATE" | jq -r '(.unresolvedTaskIds // [])[]' 2>/dev/null)"
 }
 
 mark_task_unresolved() {

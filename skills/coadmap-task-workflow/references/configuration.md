@@ -68,7 +68,7 @@ skill が「リポ固有の作法」を推測しないで済むように、利�
 | パス | 用途 | 上書き用の環境変数 |
 |---|---|---|
 | `task-flow.json` | 本人アカウント(接続先ホストごとの `identities`。旧形式の単一 `identity` は `coadmap.com` として読む) | `COADMAP_STATE_FILE` |
-| `task-flow.json.lock` | 上記の書き込みロック(mkdir ロック、1 分で stale 回収) | 同上 |
+| `task-flow.json.lock` | 上記の書き込みロック(ファイルの新規作成で取得、1 分で stale 回収) | 同上 |
 | `port-registry.json` | 並行 worktree のポート割当。キーは `<branch>:<base>` | `COADMAP_PORT_REGISTRY` |
 | `port-registry.json.lock` | 上記の書き込みロック | 同上 |
 | `run/<session>.injected` | hook 用のセッションマーカー(タスク検出済みの印)。7 日で掃除 | `COADMAP_RUN_DIR` |
