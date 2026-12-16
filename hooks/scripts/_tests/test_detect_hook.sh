@@ -7,7 +7,7 @@ fail=0
 # UserPromptSubmit hook JSON を stdin で渡す
 payload() { printf '{"session_id":"%s","prompt":"%s"}' "$1" "$2"; }
 out="$(payload s1 '[CMDEV-9618] 対応して' | bash "$SUT")"
-echo "$out" | grep -q 'coadmap-task-workflow' && echo "ok: ID検出で注入" || { echo "NG: 注入なし out='$out'"; fail=1; }
+grep -q 'coadmap-task-workflow' <<<"$out" && echo "ok: ID検出で注入" || { echo "NG: 注入なし out='$out'"; fail=1; }
 # 2回目(同session)は注入しない
 out2="$(payload s1 'CMDEV-9618 続き' | bash "$SUT")"
 [[ -z "$out2" ]] && echo "ok: 同session2回目は無注入" || { echo "NG: 重複注入 '$out2'"; fail=1; }
@@ -24,5 +24,5 @@ if [[ -z "$out5" && ! -f "$COADMAP_RUN_DIR/s4.injected" ]]; then echo "ok: 規�
 mkdir -p "$TMP/repo/.coadmap"
 echo '{"taskHosts":["coadmap.example.co.jp"]}' > "$TMP/repo/.coadmap/workflow.json"
 out6="$(jq -nc --arg d "$TMP/repo" '{session_id:"s5", cwd:$d, prompt:"https://coadmap.example.co.jp/ws/tasks/VGFzazoxMjM= を対応"}' | bash "$SUT")"
-echo "$out6" | grep -q 'coadmap-task-workflow' && echo "ok: cwd の taskHosts で検出" || { echo "NG: cwd の taskHosts で未検出 '$out6'"; fail=1; }
+grep -q 'coadmap-task-workflow' <<<"$out6" && echo "ok: cwd の taskHosts で検出" || { echo "NG: cwd の taskHosts で未検出 '$out6'"; fail=1; }
 rm -rf "$TMP"; exit $fail

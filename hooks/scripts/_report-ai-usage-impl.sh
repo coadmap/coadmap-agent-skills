@@ -959,8 +959,7 @@ fi
 # `release-20260904` のような誤検出を含み、毎回 2 リクエストを無駄にするため。
 task_is_unresolved() {
   [[ -n "$1" ]] || return 1
-  printf '%s\n' "$(printf '%s' "$STATE" | jq -r '(.unresolvedTaskIds // [])[]' 2>/dev/null)" \
-    | grep -qxF "$1"
+  grep -qxF "$1" <<<"$(printf '%s' "$STATE" | jq -r '(.unresolvedTaskIds // [])[]' 2>/dev/null)"
 }
 
 mark_task_unresolved() {
